@@ -801,6 +801,55 @@ def test_bwd_pack_gqa_heuristic_partial_pack_keeps_half_the_gain():
     )
 
 
+@pytest.mark.parametrize(
+    ("batch_size", "max_seqlen_q", "max_seqlen_k", "has_cu_seqlens", "causal", "deterministic"),
+    [
+        (2, 0, 0, True, False, False),
+        (2, 0, 0, True, True, True),
+        (1, 0, 0, False, False, False),
+        (0, 0, 2048, False, False, False),
+        (0, 128, 2048, False, False, False),
+        (2, 0, 2048, False, False, False),
+        (2, 128, 0, False, False, False),
+    ],
+    ids=[
+        "varlen_empty",
+        "varlen_empty_det_causal",
+        "dense_empty",
+        "empty_batch_zero_q",
+        "empty_batch_nonzero_q",
+        "zero_q",
+        "zero_k",
+    ],
+)
+def test_bwd_pack_gqa_heuristic_empty_shapes(
+    batch_size, max_seqlen_q, max_seqlen_k, has_cu_seqlens, causal, deterministic
+):
+    """Empty batches or zero-length Q/K must stay unpacked instead of dividing by zero in
+    wave_loss."""
+    inputs = BwdHeuristicInputs(
+        dtype="torch.bfloat16",
+        device_arch=100,
+        head_dim=128,
+        head_dim_v=128,
+        num_heads=16,
+        num_heads_kv=4,
+        num_sms=148,
+        batch_size=batch_size,
+        max_seqlen_q=max_seqlen_q,
+        max_seqlen_k=max_seqlen_k,
+        total_q=0 if max_seqlen_q == 0 else batch_size * max_seqlen_q,
+        total_k=0 if max_seqlen_k == 0 else batch_size * max_seqlen_k,
+        has_cu_seqlens=has_cu_seqlens,
+        causal=causal,
+        deterministic=deterministic,
+    )
+    assert not bwd_pack_gqa_heuristic(inputs, tile_m=128, tile_n=128, cluster_size=2)
+    cfg = select_bwd_config(inputs)
+    assert cfg.pack_factor == 1
+    assert not cfg.head_loop
+
+
 # Interface: these run on CPU with fake tensors and stop at the compile-cache lookup.
 torch = pytest.importorskip("torch")
 

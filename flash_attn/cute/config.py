@@ -3487,6 +3487,9 @@ def bwd_pack_gqa_heuristic(
     seqlen_q, seqlen_k = inputs.max_seqlen_q, inputs.max_seqlen_k
     if num_sms <= 0:
         raise ValueError("The SM100 backward pack_gqa heuristic needs num_sms")
+    # Avoid ZeroDivisionError in wave_loss when there are no CTAs to schedule.
+    if batch_size <= 0 or seqlen_q <= 0 or seqlen_k <= 0:
+        return False
     kv_tile = tile_n * cluster_size
     n_blocks_kv = (seqlen_k + kv_tile - 1) // kv_tile
     slots = max(1, num_sms // cluster_size)
